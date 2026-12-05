@@ -13,11 +13,45 @@
 | `nn/activation.py` | `Identity`, `ReLU`, `LeakyReLU`, `Sigmoid`, `Tanh`, `Softmax` |
 | `nn/loss.py` | `MSELoss`, `CrossEntropyLoss` |
 | `nn/gradcheck.py` | `gradcheck` — сравнение `backward` с разностной схемой |
+| `nn/mlp.py` | `MLPRegressor` — многослойный перцептрон для регрессии |
 | `optim.py` | `SGD` |
 | `metrics.py` | `MSE`, `RMSE`, `MAE`, `R2Score`, `Accuracy` |
 | `data.py` | `DataLoader`, `KFold` |
 
-## Пример
+## MLPRegressor
+
+Интерфейс оформлен по образцу `sklearn.neural_network.MLPRegressor` (`fit`, `predict`, `score`, атрибуты с `_` на
+конце) и приспособлен к лабораторной работе 4. Под капотом — `nn.Sequential` из `Linear` и функций активации,
+`nn.MSELoss` и `optim.SGD`.
+
+```python
+import numpy as np
+from mllib.nn import MLPRegressor
+
+x = np.random.default_rng(0).uniform(0, 1, (50, 1))
+y = np.cos(2 * np.pi * x).ravel()
+
+reg = MLPRegressor(hidden_layer_sizes=(3,), n_init=3, random_state=0).fit(x, y)
+print(reg.score(x, y), reg.n_iter_, reg.loss_)
+```
+
+| Параметр | По умолчанию | Смысл |
+|---|---|---|
+| `hidden_layer_sizes` | `(3,)` | число узлов в каждом скрытом слое |
+| `activation` | `"tanh"` | активация скрытых слоёв: `"identity"`, `"logistic"`, `"tanh"`, `"relu"`; выход линейный |
+| `learning_rate_init` | `0.1` | коэффициент обучения η градиентного спуска |
+| `max_iter` | `5000` | число эпох одного этапа обучения |
+| `batch_size` | `None` | размер батча; `None` — вся выборка |
+| `n_init` | `1` | число этапов обучения со случайными начальными весами; остаётся этап с наименьшей ошибкой |
+| `tol` | `0.0` | этап завершается, как только ошибка эпохи не больше `tol` |
+| `scale_y` | `True` | Z-нормализация `y` на время обучения |
+| `random_state` | `None` | `int`, `numpy.random.Generator` или `None` |
+| `verbose` | `False` | печатать итог каждого этапа |
+
+После `fit` доступны `network_`, `loss_`, `loss_curve_`, `n_iter_`, `coefs_`, `intercepts_`, `n_features_in_`,
+`n_outputs_`.
+
+## Цикл обучения на `nn`
 
 ```python
 import numpy as np
