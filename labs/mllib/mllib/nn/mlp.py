@@ -2,16 +2,16 @@
 
 from __future__ import annotations
 
-from collections.abc import Iterable
+from collections.abc import Callable, Iterable
 
 import numpy as np
 
 from ..data import DataLoader
 from ..metrics import R2Score
-from ..optim import SGD
+from ..optim import SGD, Optimizer
 from .activation import Activation, Identity, ReLU, Sigmoid, Tanh
 from .linear import Linear
-from .loss import MSELoss
+from .loss import Loss, MSELoss
 from .module import Sequential
 
 ACTIVATIONS: dict[str, type[Activation]] = {"identity": Identity, "logistic": Sigmoid, "tanh": Tanh, "relu": ReLU}
@@ -21,12 +21,13 @@ class MLPRegressor:
     """МСП: скрытые слои с активацией, линейный выход (стр. 99), обучение градиентным спуском (11)."""
 
     _PARAMS = ("hidden_layer_sizes", "activation", "learning_rate_init", "max_iter", "batch_size", "n_init", "tol",
-               "scale_y", "random_state", "verbose")
+               "scale_y", "random_state", "verbose", "loss_fn", "optimizer")
 
     def __init__(self, hidden_layer_sizes: int | tuple[int, ...] = (3,), activation: str = "tanh",
                  learning_rate_init: float = 0.1, max_iter: int = 5000, batch_size: int | None = None,
                  n_init: int = 1, tol: float = 0.0, scale_y: bool = True,
-                 random_state: int | np.random.Generator | None = None, verbose: bool = False) -> None:
+                 random_state: int | np.random.Generator | None = None, verbose: bool = False,
+                 loss_fn: Loss | None = None, optimizer: Callable[..., Optimizer] = SGD) -> None:
         self.hidden_layer_sizes = hidden_layer_sizes
         self.activation = activation
         self.learning_rate_init = learning_rate_init
@@ -37,6 +38,8 @@ class MLPRegressor:
         self.scale_y = scale_y
         self.random_state = random_state
         self.verbose = verbose
+        self.loss_fn = loss_fn
+        self.optimizer = optimizer
 
     def fit(self, X: np.ndarray, y: np.ndarray) -> MLPRegressor:
         """Обучает перцептрон на выборке X (n, d), y (n,) или (n, k)."""
@@ -103,6 +106,11 @@ class MLPRegressor:
             raise ValueError("batch_size должен быть None или положительным целым")
         if self.tol < 0:
             raise ValueError("tol должен быть неотрицательным")
+        if self.loss_fn is not None and not isinstance(self.loss_fn, Loss):
+            raise TypeError(f"loss_fn должен быть экземпляром Loss, получено {self.loss_fn!r}")
+        if not callable(self.optimizer):
+            raise TypeError(f"optimizer должен строить оптимизатор как optimizer(params, lr=...), получено "
+                            f"{self.optimizer!r}")
         return hidden
 
     def _build(self, hidden: tuple[int, ...], n_in: int, n_out: int, rng: np.random.Generator) -> Sequential:
@@ -114,7 +122,9 @@ class MLPRegressor:
 
     def _train(self, network: Sequential, X: np.ndarray, T: np.ndarray, rng: np.random.Generator) -> list[float]:
         # Один этап обучения: max_iter эпох градиентного спуска, ошибка эпохи — средняя по батчам
-        loss_fn, optimizer = MSELoss(), SGD(network.parameters(), lr=self.learning_rate_init)
+        # Оптимизатор строится заново на каждом этапе: у сети этапа свои параметры
+        loss_fn = self.loss_fn if self.loss_fn is not None else MSELoss()
+        optimizer = self.optimizer(network.parameters(), lr=self.learning_rate_init)
         # По всей выборке — один батч без копирования, иначе перемешанные батчи DataLoader
         loader: Iterable[tuple[np.ndarray, np.ndarray]] = (
             [(X, T)] if self.batch_size is None

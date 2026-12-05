@@ -49,9 +49,24 @@ print(reg.score(x, y), reg.n_iter_, reg.loss_)
 | `scale_y` | `True` | Z-нормализация `y` на время обучения |
 | `random_state` | `None` | `int`, `numpy.random.Generator` или `None` |
 | `verbose` | `False` | печатать итог каждого этапа |
+| `loss_fn` | `None` | функция потерь — экземпляр `nn.Loss`; `None` — `nn.MSELoss()` |
+| `optimizer` | `optim.SGD` | класс или фабрика оптимизатора, вызывается как `optimizer(params, lr=learning_rate_init)` на каждом этапе |
 
 После `fit` доступны `network_`, `loss_`, `loss_curve_`, `n_iter_`, `coefs_`, `intercepts_`, `n_features_in_`,
 `n_outputs_`.
+
+Оптимизатор передаётся классом или фабрикой, а не экземпляром: у сети каждого этапа свои параметры.
+
+```python
+from functools import partial
+
+from mllib import nn, optim
+
+adam = MLPRegressor(hidden_layer_sizes=(3,), learning_rate_init=0.01, optimizer=optim.Adam, random_state=0).fit(x, y)
+momentum = MLPRegressor(learning_rate_init=0.01, optimizer=partial(optim.SGD, momentum=0.9), loss_fn=nn.MSELoss(),
+                        random_state=0).fit(x, y)
+print(adam.score(x, y), momentum.score(x, y))
+```
 
 ## CNNClassifier
 

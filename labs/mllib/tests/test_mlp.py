@@ -1,3 +1,4 @@
+import functools
 import itertools
 import math
 import re
@@ -9,6 +10,7 @@ import pytest
 from mllib import nn
 from mllib.metrics import R2Score
 from mllib.nn import MLPRegressor
+from mllib.optim import SGD, Adam
 
 NUMBER = re.compile(r"[-+]?(?:\d+\.\d*|\.\d+|\d+)(?:[eE][-+]?\d+)?")
 
@@ -240,3 +242,85 @@ def test_ac4_constant_y_no_nan():
     pred = model.predict(x)
     assert pred.shape == (20,)
     assert not np.isnan(pred).any()
+
+
+# AC5 Функция потерь и оптимизатор через аргументы
+
+class _CountingMSE(nn.MSELoss):
+    def __init__(self):
+        self.calls = 0
+
+    def forward(self, pred, target):
+        self.calls += 1
+        return super().forward(pred, target)
+
+
+def test_ac5_defaults_equal_explicit_mse_and_sgd():
+    x, y = _data()
+    a = MLPRegressor(n_init=2, max_iter=300, random_state=0).fit(x, y)
+    b = MLPRegressor(n_init=2, max_iter=300, random_state=0, loss_fn=nn.MSELoss(), optimizer=SGD).fit(x, y)
+    assert a.loss_curve_ == b.loss_curve_
+    np.testing.assert_array_equal(a.predict(x), b.predict(x))
+
+
+def test_ac5_optimizer_factory_called_per_stage_with_fresh_parameters_and_lr():
+    x, y = _data()
+    calls = []
+
+    def factory(params, lr):
+        calls.append((params, lr))
+        return Adam(params, lr=lr)
+
+    model = MLPRegressor((3,), n_init=3, max_iter=50, learning_rate_init=0.02, random_state=0, optimizer=factory)
+    model.fit(x, y)
+    assert len(calls) == 3
+    assert all(lr == 0.02 for _, lr in calls)
+    ids = [{id(p) for p in params} for params, _ in calls]
+    assert ids[0].isdisjoint(ids[1]) and ids[1].isdisjoint(ids[2])
+    assert {id(p) for p in model.network_.parameters()} in ids
+
+
+def test_ac5_adam_and_momentum_change_training():
+    x, y = _data()
+    sgd = MLPRegressor(max_iter=300, random_state=0).fit(x, y)
+    adam = MLPRegressor(max_iter=300, learning_rate_init=0.01, random_state=0, optimizer=Adam).fit(x, y)
+    momentum = MLPRegressor(max_iter=300, learning_rate_init=0.01, random_state=0,
+                            optimizer=functools.partial(SGD, momentum=0.9)).fit(x, y)
+    for model in (adam, momentum):
+        assert model.loss_curve_ != sgd.loss_curve_
+        assert model.loss_curve_[-1] < model.loss_curve_[0]
+
+
+def test_ac5_loss_fn_is_used_for_training():
+    x, y = _data()
+    loss = _CountingMSE()
+    model = MLPRegressor(n_init=2, max_iter=40, random_state=0, loss_fn=loss).fit(x, y)
+    assert loss.calls == 2 * 40
+    assert len(model.loss_curve_) == 40
+
+
+def test_ac5_custom_loss_values_go_to_loss_curve():
+    class HalfMSE(nn.MSELoss):
+        def forward(self, pred, target):
+            return 0.5 * super().forward(pred, target)
+
+        def backward(self):
+            return 0.5 * super().backward()
+
+    x, y = _data()
+    full = MLPRegressor(max_iter=1, random_state=0).fit(x, y)
+    half = MLPRegressor(max_iter=1, random_state=0, loss_fn=HalfMSE()).fit(x, y)
+    assert half.loss_curve_[0] == pytest.approx(0.5 * full.loss_curve_[0])
+
+
+@pytest.mark.parametrize("kwargs", [{"loss_fn": "mse"}, {"loss_fn": nn.MSELoss}, {"optimizer": 42}],
+                         ids=["loss_str", "loss_class", "optimizer_int"])
+def test_ac5_invalid_loss_or_optimizer_raise_at_fit(kwargs):
+    x, y = _data()
+    with pytest.raises(TypeError):
+        MLPRegressor(max_iter=10, **kwargs).fit(x, y)
+
+
+def test_ac5_repr_shows_loss_and_optimizer():
+    text = repr(MLPRegressor(loss_fn=nn.MSELoss(), optimizer=Adam))
+    assert "loss_fn=MSELoss()" in text and "optimizer=" in text and "Adam" in text
