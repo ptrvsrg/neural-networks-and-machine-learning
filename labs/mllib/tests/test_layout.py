@@ -25,5 +25,5 @@ def test_layout_mlp_lives_in_nn():
     assert (ROOT / "mllib" / "nn" / "mlp.py").is_file()
     assert not (ROOT / "mllib" / "neural_network.py").exists()
     top = sorted(p.name for p in (ROOT / "mllib").iterdir() if p.name != "__pycache__")
-    assert top == ["__init__.py", "data.py", "metrics.py", "nn", "optim.py"]
+    assert top == ["__init__.py", "cnn", "data.py", "metrics.py", "nn", "optim.py"]
     assert mllib.nn.MLPRegressor.__module__ == "mllib.nn.mlp"
