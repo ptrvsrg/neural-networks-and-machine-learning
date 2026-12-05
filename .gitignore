@@ -216,3 +216,9 @@ __marimo__/
 
 # Streamlit
 .streamlit/secrets.toml
+
+# MNIST cache (lab 4)
+labs/data/
+.mnm/
+.playwright-mcp/
+.claude/
