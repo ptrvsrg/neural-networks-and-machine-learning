@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from collections.abc import Iterable
+
 import numpy as np
 
 from ..data import DataLoader
@@ -113,8 +115,11 @@ class MLPRegressor:
     def _train(self, network: Sequential, X: np.ndarray, T: np.ndarray, rng: np.random.Generator) -> list[float]:
         # Один этап обучения: max_iter эпох градиентного спуска, ошибка эпохи — средняя по батчам
         loss_fn, optimizer = MSELoss(), SGD(network.parameters(), lr=self.learning_rate_init)
-        batch = len(X) if self.batch_size is None else self.batch_size
-        loader = DataLoader(X, T, batch_size=batch, shuffle=self.batch_size is not None, rng=rng)
+        # По всей выборке — один батч без копирования, иначе перемешанные батчи DataLoader
+        loader: Iterable[tuple[np.ndarray, np.ndarray]] = (
+            [(X, T)] if self.batch_size is None
+            else DataLoader(X, T, batch_size=self.batch_size, shuffle=True, rng=rng)
+        )
         curve = []
         for _ in range(self.max_iter):
             total = 0.0
