@@ -1,6 +1,6 @@
 # mllib
 
-Учебная библиотека для пяти лабораторных работ. Единственная зависимость пакета — NumPy. Нейросетевые слои реализуют явные `forward` и `backward`, без автоматического дифференцирования. Загрузка датасетов из сети, параметры экспериментов и графики остаются в ноутбуках.
+Учебная библиотека для лабораторных работ. Базовая зависимость — NumPy; слои `mllib.nn` реализуют явные `forward` и `backward` без автоматического дифференцирования. Для работ 6 и 7 есть отдельный модуль `mllib.torch`, который использует автоматическое дифференцирование PyTorch. Загрузка датасетов из сети, параметры экспериментов и графики остаются в ноутбуках.
 
 ## Установка и структура
 
@@ -26,6 +26,7 @@ python -m pytest -q labs/mllib/tests
 | `mllib.model_selection` | `KFold`, `cross_val_rmse` для оценки по всем отложенным объектам |
 | `mllib.neighbors` | kNN, матрицы расстояний и поиск выбросов по графу соседей |
 | `mllib.metrics` | `MSE`, `RMSE`, `MAE`, `R2Score`, `Accuracy`, `confusion_matrix` |
+| `mllib.torch` | `ConvClassifier`, `PlainConvBlock`, `ResidualBlock`, `BottleneckBlock`, `Autoencoder`, `VariationalAutoencoder`, шум и обучение на тензорах |
 
 Модели используют данные, метрики и, где нужно, слои и оптимизаторы; слой ничего не знает о модели, которая его использует. Прежние импорты `mllib.nn.MLPRegressor`, `mllib.cnn` и `mllib.data.KFold` сохранены для совместимости; новый код использует пути из таблицы.
 
@@ -154,3 +155,16 @@ for epoch in range(5000):
 
 print(metrics.RMSE()(y, model(x)))
 ```
+
+## Модели PyTorch
+
+```bash
+python -m pip install -e './labs/mllib[torch,test]'
+python -m pytest -q labs/mllib/tests
+```
+
+Без дополнения `[torch]` тесты PyTorch пропускаются. Для GPU выбирайте сборки `torch` и `torchvision`, совместимые с CUDA на машине, либо используйте предустановленные сборки в Kaggle.
+
+* `ConvClassifier` принимает `(N, C, H, W)` и возвращает логиты `(N, num_classes)`. `stage_blocks` и `widths` задают число блоков и каналов по группам. `stem` и `pool` задаются тройками `(kernel, stride, padding)`; `head` — ширины скрытых слоёв после глобального среднего. `depth` считает свёртки и линейные слои на основном пути, без проекций прямых соединений.
+* `Autoencoder` и `VariationalAutoencoder` принимают изображения в `[0, 1]`. `encode` возвращает код AE или `(mu, log_var)` VAE, `decode` — изображение. Для очистки от шума передайте в `loss(x, target)` искажённый `x` и чистый `target`. VAE выбирает случайный латент при обучении; `eval()` использует его среднее при вызове модели. Свободная выборка из prior выполняется через `decode`.
+* `add_noise` применяет `uniform`, `gaussian`, `spot` или `clean` к батчу `(N, C, H, W)`. `tensor_batches` и `train_epoch` работают на устройстве модели; цикл принимает функцию `loss_fn(model, *batch)` и опциональные `scaler` и `amp_dtype`.
