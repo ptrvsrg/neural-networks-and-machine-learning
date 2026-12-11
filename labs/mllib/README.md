@@ -1,24 +1,48 @@
 # mllib
 
-Мини-библиотека машинного обучения на NumPy для лабораторных работ 4 и 5. Интерфейс повторяет PyTorch: модули с
-`forward`/`backward`, контейнер `Sequential`, свёрточные слои, функции потерь, оптимизаторы и разбиение данных. Автоматического
-дифференцирования нет: каждый модуль сам считает градиент методом обратного распространения ошибки.
+Учебная библиотека для пяти лабораторных работ. Единственная зависимость пакета — NumPy. Нейросетевые слои реализуют явные `forward` и `backward`, без автоматического дифференцирования. Загрузка датасетов из сети, параметры экспериментов и графики остаются в ноутбуках.
 
-## Состав
+## Установка и структура
 
-| Модуль | Содержимое |
+Из корня репозитория:
+
+```bash
+python -m pip install -e ./labs/mllib
+# Для разработки и тестов:
+python -m pip install -e './labs/mllib[test]'
+python -m pytest -q labs/mllib/tests
+```
+
+Исходники находятся в `src/mllib/`, тесты — отдельно в `tests/`. Тесты импортируют установленный пакет, не добавляя исходники в `sys.path`. Установку Jupyter см. в [README проекта](../../README.md).
+
+| Публичный модуль | Содержимое |
 |---|---|
-| `nn/module.py` | `Parameter`, `Module`, `Sequential` |
-| `nn/linear.py` | `Linear` |
-| `nn/activation.py` | `Identity`, `ReLU`, `LeakyReLU`, `Sigmoid`, `Tanh`, `Softmax` |
-| `nn/loss.py` | `MSELoss`, `CrossEntropyLoss` |
-| `nn/gradcheck.py` | `gradcheck` — сравнение `backward` с разностной схемой |
-| `nn/mlp.py` | `MLPRegressor` — многослойный перцептрон для регрессии |
-| `cnn/layers.py` | `Conv2d`, `MaxPool2d`, `Flatten` — слои для тензоров `(N, C, H, W)` |
-| `cnn/classifier.py` | `CNNClassifier` — свёрточная сеть для классификации изображений |
-| `optim.py` | `SGD` (в том числе с инерцией), `Adam` |
-| `metrics.py` | `MSE`, `RMSE`, `MAE`, `R2Score`, `Accuracy` |
-| `data.py` | `DataLoader`, `KFold` |
+| `mllib.models` | `PolynomialRegressor`, `Perceptron`, `PerceptronEnsemble`, `MLPRegressor`, `CNNClassifier` |
+| `mllib.models.polynomial` | `polynomial_design`, `normal_system` для изучения нормальных уравнений |
+| `mllib.nn` | `Module`, `Parameter`, `Sequential`, `Linear`, `Conv2d`, `MaxPool2d`, `Flatten`, активации, потери, `gradcheck` |
+| `mllib.optim` | `SGD` (в том числе с инерцией), `Adam` |
+| `mllib.data` | `DataLoader`, `read_idx` для `uint8` IDX и `.gz`, `sample_regression` |
+| `mllib.data.raster` | Эталоны цифр, генерация шума и растровых выборок |
+| `mllib.model_selection` | `KFold`, `cross_val_rmse` для оценки по всем отложенным объектам |
+| `mllib.neighbors` | kNN, матрицы расстояний и поиск выбросов по графу соседей |
+| `mllib.metrics` | `MSE`, `RMSE`, `MAE`, `R2Score`, `Accuracy`, `confusion_matrix` |
+
+Модели используют данные, метрики и, где нужно, слои и оптимизаторы; слой ничего не знает о модели, которая его использует. Прежние импорты `mllib.nn.MLPRegressor`, `mllib.cnn` и `mllib.data.KFold` сохранены для совместимости; новый код использует пути из таблицы.
+
+## Полиномиальная регрессия
+
+```python
+import numpy as np
+from mllib.model_selection import KFold, cross_val_rmse
+from mllib.models import PolynomialRegressor
+
+x = np.linspace(-1, 1, 20)
+y = 1 + 2 * x**2
+folds = KFold(5, rng=np.random.default_rng(0)).split(len(x))
+print(cross_val_rmse(lambda: PolynomialRegressor(degree=2), x, y, folds))
+```
+
+`PolynomialRegressor` реализует нормальные уравнения с необязательным L2-штрафом `alpha`, который не затрагивает свободный член. `scaling` (`"standard"`, `"minmax"` или `"none"`) настраивается по данным `fit`; `coef_` содержит коэффициенты в нормализованных координатах в порядке возрастания степени.
 
 ## MLPRegressor
 
@@ -28,7 +52,7 @@
 
 ```python
 import numpy as np
-from mllib.nn import MLPRegressor
+from mllib.models import MLPRegressor
 
 x = np.random.default_rng(0).uniform(0, 1, (50, 1))
 y = np.cos(2 * np.pi * x).ravel()
@@ -76,7 +100,7 @@ print(adam.score(x, y), momentum.score(x, y))
 
 ```python
 import numpy as np
-from mllib.cnn import CNNClassifier
+from mllib.models import CNNClassifier
 
 rng = np.random.default_rng(0)
 X = rng.normal(0, 0.1, (200, 1, 8, 8))
@@ -129,11 +153,4 @@ for epoch in range(5000):
     optimizer.step()
 
 print(metrics.RMSE()(y, model(x)))
-```
-
-## Тесты
-
-```bash
-cd labs/mllib
-python -m pytest -q
 ```

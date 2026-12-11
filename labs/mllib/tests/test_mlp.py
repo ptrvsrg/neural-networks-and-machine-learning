@@ -9,7 +9,7 @@ import pytest
 
 from mllib import nn
 from mllib.metrics import R2Score
-from mllib.nn import MLPRegressor
+from mllib.models import MLPRegressor
 from mllib.optim import SGD, Adam
 
 NUMBER = re.compile(r"[-+]?(?:\d+\.\d*|\.\d+|\d+)(?:[eE][-+]?\d+)?")

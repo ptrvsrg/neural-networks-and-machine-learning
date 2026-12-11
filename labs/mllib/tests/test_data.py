@@ -120,3 +120,16 @@ def test_ac7_kfold_too_many_splits_raises():
 def test_ac7_kfold_too_many_splits_raises_at_call():
     with pytest.raises(ValueError):
         KFold(11).split(10)
+
+
+@pytest.mark.parametrize("noise", ["uniform", "normal"])
+def test_sample_regression_has_requested_scale_and_is_reproducible(noise):
+    from mllib.data import sample_regression
+
+    def sample(seed):
+        return sample_regression(np.square, 10_000, (-2, 2), 0.5, np.random.default_rng(seed), noise=noise)
+
+    x, y = sample(3)
+    assert np.all((-2 <= x) & (x < 2))
+    assert (y - x**2).std() == pytest.approx(0.5, abs=0.02)
+    np.testing.assert_array_equal(sample(3), (x, y))

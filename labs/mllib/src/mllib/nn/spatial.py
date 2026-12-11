@@ -5,7 +5,7 @@ from __future__ import annotations
 import numpy as np
 from numpy.lib.stride_tricks import sliding_window_view
 
-from ..nn.module import Module, Parameter
+from .module import Module, Parameter
 
 
 def _windows(x: np.ndarray, k: int, s: int) -> np.ndarray:

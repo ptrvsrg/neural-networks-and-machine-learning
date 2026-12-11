@@ -8,11 +8,10 @@ import numpy as np
 
 from ..data import DataLoader
 from ..metrics import R2Score
+from ..nn.activation import Activation, Identity, ReLU, Sigmoid, Tanh
+from ..nn.loss import Loss, MSELoss
+from ..nn.module import Linear, Sequential
 from ..optim import SGD, Optimizer
-from .activation import Activation, Identity, ReLU, Sigmoid, Tanh
-from .linear import Linear
-from .loss import Loss, MSELoss
-from .module import Sequential
 
 ACTIVATIONS: dict[str, type[Activation]] = {"identity": Identity, "logistic": Sigmoid, "tanh": Tanh, "relu": ReLU}
 

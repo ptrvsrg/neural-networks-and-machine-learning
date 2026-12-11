@@ -1,8 +1,8 @@
 import numpy as np
 import pytest
 
-from mllib import cnn, nn
-from mllib.cnn import CNNClassifier
+from mllib import nn
+from mllib.models import CNNClassifier
 
 
 def _bars(n, seed=0, size=8):
@@ -32,10 +32,10 @@ def test_ac4_network_module_order_for_blocks_a_b():
     model = _small(blocks=("a", "b"), channels=4, max_iter=1).fit(X, y)
     assert isinstance(model.network_, nn.Sequential)
     kinds = [type(m) for m in model.network_]
-    assert kinds == [cnn.Conv2d, nn.ReLU, cnn.MaxPool2d,
-                     cnn.Conv2d, nn.ReLU, cnn.Conv2d, nn.ReLU, cnn.MaxPool2d,
-                     cnn.Flatten, nn.Linear]
-    convs = [m for m in model.network_ if isinstance(m, cnn.Conv2d)]
+    assert kinds == [nn.Conv2d, nn.ReLU, nn.MaxPool2d,
+                     nn.Conv2d, nn.ReLU, nn.Conv2d, nn.ReLU, nn.MaxPool2d,
+                     nn.Flatten, nn.Linear]
+    convs = [m for m in model.network_ if isinstance(m, nn.Conv2d)]
     assert [(c.in_channels, c.out_channels) for c in convs] == [(1, 4), (4, 4), (4, 4)]
     # 8 → пулинг 2 → 4 → пулинг 2 → 2: на входе линейного слоя 4·2·2 признаков, на выходе 2 класса
     assert model.network_[-1].weight.data.shape == (16, 2)

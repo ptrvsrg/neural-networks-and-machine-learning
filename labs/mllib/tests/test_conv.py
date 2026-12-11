@@ -2,7 +2,7 @@ import numpy as np
 import pytest
 from _numgrad import module_fd_error
 
-from mllib.cnn import Conv2d, Flatten, MaxPool2d
+from mllib.nn import Conv2d, Flatten, MaxPool2d
 
 CONV_CASES = [
     # (N, C, H, W, F, k, s, p)

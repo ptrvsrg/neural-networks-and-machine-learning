@@ -8,10 +8,11 @@ from collections.abc import Sequence
 import numpy as np
 
 from ..data import DataLoader
+from ..metrics import Accuracy
 from ..nn import CrossEntropyLoss, Linear, Module, ReLU, Sequential
 from ..nn.activation import softmax
+from ..nn.spatial import Conv2d, Flatten, MaxPool2d
 from ..optim import SGD, Adam, Optimizer
-from .layers import Conv2d, Flatten, MaxPool2d
 
 # Число свёрток в блоке: а) Conv2d-ReLU-MaxPool2d, б) Conv2d-ReLU-Conv2d-ReLU-MaxPool2d
 BLOCKS = {"a": 1, "b": 2}
@@ -49,8 +50,10 @@ class CNNClassifier:
             eval_set: tuple[np.ndarray, np.ndarray] | None = None) -> CNNClassifier:
         """Обучает сеть на изображениях X (n, C, H, W) или (n, H, W) с метками y; eval_set — для validation_scores_."""
         X, y = _check_X(X), np.asarray(y)
-        if len(y) != len(X):
-            raise ValueError(f"разное число объектов: X — {len(X)}, y — {len(y)}")
+        if y.shape == (len(X), 1):
+            y = y[:, 0]
+        if y.shape != (len(X),) or not len(X):
+            raise ValueError("нужна непустая выборка с одной меткой на изображение")
         if eval_set is not None:
             eval_set = (_check_X(eval_set[0]), np.asarray(eval_set[1]))
         self._check_params()
@@ -91,7 +94,7 @@ class CNNClassifier:
             raise RuntimeError("модель не обучена: сначала вызовите fit")
         X = _check_X(X)
         logits = [self.network_(X[i:i + self.batch_size]) for i in range(0, len(X), self.batch_size)]
-        return softmax(np.concatenate(logits))
+        return softmax(np.concatenate(logits)) if logits else np.empty((0, len(self.classes_)))
 
     def predict(self, X: np.ndarray) -> np.ndarray:
         """Метки классов с наибольшей вероятностью."""
@@ -100,7 +103,7 @@ class CNNClassifier:
 
     def score(self, X: np.ndarray, y: np.ndarray) -> float:
         """Доля верно классифицированных изображений (accuracy)."""
-        return float(np.mean(self.predict(X) == np.asarray(y)))
+        return Accuracy()(y, self.predict(X))
 
     def _check_params(self) -> None:
         if len(self.blocks) == 0 or any(b not in BLOCKS for b in self.blocks):

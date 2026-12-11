@@ -3,7 +3,9 @@ import re
 import numpy as np
 from test_cnn import _bars, _small
 
-from mllib.cnn import CNNClassifier, Conv2d, classifier
+from mllib.models import CNNClassifier
+from mllib.models import cnn as classifier
+from mllib.nn import Conv2d
 
 # AC1 Инициализация смещений свёртки
 
@@ -69,3 +71,10 @@ def test_ac4_one_by_one_feature_map_is_allowed():
     y = np.arange(20) % 2
     model = _small(conv_kernel_size=3, conv_padding=0, pool_kernel_size=1, max_iter=1).fit(X, y)
     assert model.network_[-1].weight.data.shape == (3, 2)
+
+
+def test_accepts_column_labels_without_broadcasting_in_score():
+    X, y = _bars(32)
+    model = _small(max_iter=1).fit(X, y[:, None])
+    assert model.score(X, y[:, None]) == model.score(X, y)
+    assert model.predict(X[:0]).shape == (0,)

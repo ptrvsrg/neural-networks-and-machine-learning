@@ -57,3 +57,17 @@ def test_ac4_metrics_are_metric_classes_with_name(cls):
     metric = cls()
     assert isinstance(metric, Metric)
     assert isinstance(metric.name, str) and metric.name
+
+
+def test_accuracy_compares_class_labels_without_numeric_conversion():
+    assert accuracy(["cat", "dog"], ["cat", "other"]) == 0.5
+    assert accuracy([2**53, 2**53 + 1], [2**53, 2**53]) == 0.5
+
+
+def test_confusion_matrix_includes_missing_classes_in_requested_order():
+    from mllib.metrics import confusion_matrix
+
+    matrix = confusion_matrix(["A", "A", "B"], ["A", "B", "A"], labels=["B", "C", "A"])
+    np.testing.assert_array_equal(matrix, [[0, 0, 1], [0, 0, 0], [1, 0, 1]])
+    with pytest.raises(ValueError, match="labels"):
+        confusion_matrix(["A"], ["B"], labels=["A"])
