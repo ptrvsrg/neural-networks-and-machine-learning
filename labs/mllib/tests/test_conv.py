@@ -236,3 +236,8 @@ def test_ac1_ac2_block_b_gradients():
     block = Sequential(Conv2d(1, 2, 3, padding=1, rng=rng), ReLU(), Conv2d(2, 2, 3, padding=1, rng=rng), ReLU(),
                        MaxPool2d(2), Flatten())
     assert module_fd_error(block, rng.standard_normal((2, 1, 6, 6))) < 1e-6
+
+
+def test_conv_bias_spans_symmetric_interval():
+    bias = Conv2d(1, 4000, 1, rng=np.random.default_rng(1)).bias.data
+    assert bias.min() < -0.9 and bias.max() > 0.9

@@ -11,6 +11,7 @@ from ..metrics import R2Score
 from ..nn.activation import Activation, Identity, ReLU, Sigmoid, Tanh
 from ..nn.loss import Loss, MSELoss
 from ..nn.module import Linear, Sequential
+from ..nn.training import train_epoch
 from ..optim import SGD, Optimizer
 
 ACTIVATIONS: dict[str, type[Activation]] = {"identity": Identity, "logistic": Sigmoid, "tanh": Tanh, "relu": ReLU}
@@ -131,13 +132,7 @@ class MLPRegressor:
         )
         curve = []
         for _ in range(self.max_iter):
-            total = 0.0
-            for xb, tb in loader:
-                optimizer.zero_grad()
-                total += loss_fn(network(xb), tb) * len(xb)
-                network.backward(loss_fn.backward())
-                optimizer.step()
-            curve.append(total / len(X))
+            curve.append(train_epoch(network, loader, optimizer, loss_fn))
             if self.tol > 0 and curve[-1] <= self.tol:
                 break
         return curve

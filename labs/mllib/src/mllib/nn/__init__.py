@@ -7,13 +7,14 @@ from .gradcheck import gradcheck
 from .loss import CrossEntropyLoss, Loss, MSELoss
 from .module import Linear, Module, Parameter, Sequential
 from .spatial import Conv2d, Flatten, MaxPool2d
+from .training import train_epoch
 
 if TYPE_CHECKING:
     from ..models import MLPRegressor as MLPRegressor
 
 __all__ = [
     "Conv2d", "CrossEntropyLoss", "Flatten", "Identity", "LeakyReLU", "Linear", "Loss", "MLPRegressor", "MSELoss",
-    "MaxPool2d", "Module", "Parameter", "ReLU", "Sequential", "Sigmoid", "Softmax", "Tanh", "gradcheck",
+    "MaxPool2d", "Module", "Parameter", "ReLU", "Sequential", "Sigmoid", "Softmax", "Tanh", "gradcheck", "train_epoch",
 ]
 
 

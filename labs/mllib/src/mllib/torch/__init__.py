@@ -3,9 +3,9 @@
 from .autoencoders import Autoencoder, VariationalAutoencoder
 from .images import add_noise
 from .training import classification_accuracy, tensor_batches, train_epoch
-from .vision import BottleneckBlock, ConvClassifier, PlainConvBlock, ResidualBlock
+from .vision import ResidualBlock
 
 __all__ = [
-    "Autoencoder", "VariationalAutoencoder", "BottleneckBlock", "ConvClassifier", "PlainConvBlock", "ResidualBlock",
+    "Autoencoder", "VariationalAutoencoder", "ResidualBlock",
     "add_noise", "classification_accuracy", "tensor_batches", "train_epoch",
 ]

@@ -1,6 +1,6 @@
 # mllib
 
-Учебная библиотека для лабораторных работ. Базовая зависимость — NumPy; слои `mllib.nn` реализуют явные `forward` и `backward` без автоматического дифференцирования. Для работ 6 и 7 есть отдельный модуль `mllib.torch`, который использует автоматическое дифференцирование PyTorch. Загрузка датасетов из сети, параметры экспериментов и графики остаются в ноутбуках.
+Учебная библиотека для лабораторных работ. Базовая зависимость — NumPy; слои `mllib.nn` реализуют явные `forward` и `backward` без автоматического дифференцирования. Опциональный модуль `mllib.torch` использует автоматическое дифференцирование PyTorch. Загрузка датасетов из сети, сборка сетей для экспериментов, подбор параметров и графики остаются в ноутбуках.
 
 ## Установка и структура
 
@@ -17,18 +17,18 @@ python -m pytest -q labs/mllib/tests
 
 | Публичный модуль | Содержимое |
 |---|---|
-| `mllib.models` | `PolynomialRegressor`, `Perceptron`, `PerceptronEnsemble`, `MLPRegressor`, `CNNClassifier` |
+| `mllib.models` | `PolynomialRegressor`, `Perceptron`, `PerceptronEnsemble`, `MLPRegressor` |
 | `mllib.models.polynomial` | `polynomial_design`, `normal_system` для изучения нормальных уравнений |
-| `mllib.nn` | `Module`, `Parameter`, `Sequential`, `Linear`, `Conv2d`, `MaxPool2d`, `Flatten`, активации, потери, `gradcheck` |
+| `mllib.nn` | `Module`, `Parameter`, `Sequential`, `Linear`, `Conv2d`, `MaxPool2d`, `Flatten`, активации, потери, `gradcheck`, `train_epoch` |
 | `mllib.optim` | `SGD` (в том числе с инерцией), `Adam` |
 | `mllib.data` | `DataLoader`, `read_idx` для `uint8` IDX и `.gz`, `sample_regression` |
 | `mllib.data.raster` | Эталоны цифр, генерация шума и растровых выборок |
 | `mllib.model_selection` | `KFold`, `cross_val_rmse` для оценки по всем отложенным объектам |
 | `mllib.neighbors` | kNN, матрицы расстояний и поиск выбросов по графу соседей |
 | `mllib.metrics` | `MSE`, `RMSE`, `MAE`, `R2Score`, `Accuracy`, `confusion_matrix` |
-| `mllib.torch` | `ConvClassifier`, `PlainConvBlock`, `ResidualBlock`, `BottleneckBlock`, `Autoencoder`, `VariationalAutoencoder`, шум и обучение на тензорах |
+| `mllib.torch` | `ResidualBlock`, `Autoencoder`, `VariationalAutoencoder`, шум и обучение на тензорах |
 
-Модели используют данные, метрики и, где нужно, слои и оптимизаторы; слой ничего не знает о модели, которая его использует. Прежние импорты `mllib.nn.MLPRegressor`, `mllib.cnn` и `mllib.data.KFold` сохранены для совместимости; новый код использует пути из таблицы.
+Модели используют данные, метрики и, где нужно, слои и оптимизаторы; слой ничего не знает о модели, которая его использует. Прежние импорты `mllib.nn.MLPRegressor` и `mllib.data.KFold` сохранены для совместимости; новый код использует пути из таблицы.
 
 ## Полиномиальная регрессия
 
@@ -93,67 +93,30 @@ momentum = MLPRegressor(learning_rate_init=0.01, optimizer=partial(optim.SGD, mo
 print(adam.score(x, y), momentum.score(x, y))
 ```
 
-## CNNClassifier
+## Сборка и обучение сети на NumPy
 
-Свёрточная сеть из блоков двух видов: `"a"` — Conv2d–ReLU–MaxPool2d, `"b"` — Conv2d–ReLU–Conv2d–ReLU–MaxPool2d. За
-блоками идут `Flatten` и `Linear` на число классов, ошибка — `CrossEntropyLoss`, обучение — минибатчами с
-перемешиванием в каждой эпохе. Интерфейс тот же, что у `MLPRegressor`: `fit`, `predict`, `predict_proba`, `score`.
+`nn.Sequential` принимает слои в порядке вызова. `nn.train_epoch(model, batches, optimizer, loss_fn)` работает с любым `nn.Module`: обновляет веса по батчам `(x, target)` и возвращает среднюю потерю по объектам. Архитектуру, потерю, оптимизатор и число эпох определяет вызывающий код.
 
 ```python
 import numpy as np
-from mllib.models import CNNClassifier
+from mllib import nn, optim
+from mllib.data import DataLoader
 
 rng = np.random.default_rng(0)
-X = rng.normal(0, 0.1, (200, 1, 8, 8))
-y = rng.integers(0, 2, 200)
-X[y == 0, 0, :, 3] += 1  # класс 0 — вертикальная полоса
-X[y == 1, 0, 3, :] += 1  # класс 1 — горизонтальная полоса
+x = rng.normal(size=(32, 1, 8, 8))
+y = (x.mean(axis=(1, 2, 3)) > 0).astype(int)
 
-clf = CNNClassifier(blocks="ab", channels=4, max_iter=5, random_state=0).fit(X, y, eval_set=(X, y))
-print(clf.score(X, y), clf.validation_scores_)
-```
-
-| Параметр | По умолчанию | Смысл |
-|---|---|---|
-| `blocks` | `("b",)` | последовательность блоков `"a"` и `"b"`, например `"ab"` |
-| `channels` | `10` | число каналов (фильтров) в каждой свёртке |
-| `conv_kernel_size`, `conv_stride` | `3`, `1` | размер и шаг фильтра свёртки |
-| `conv_padding` | `None` | дополнение нулями; `None` — `conv_kernel_size // 2` |
-| `pool_kernel_size`, `pool_stride` | `2`, `None` | окно и шаг пулинга; `None` — равен окну |
-| `solver` | `"sgd"` | `"sgd"`, `"momentum"` (SGD с инерцией) или `"adam"` |
-| `learning_rate_init` | `0.1` | коэффициент обучения |
-| `momentum` | `0.9` | коэффициент инерции для `"momentum"` |
-| `max_iter` | `10` | число эпох |
-| `batch_size` | `32` | размер батча |
-| `random_state` | `None` | `int`, `numpy.random.Generator` или `None` |
-| `verbose` | `False` | печатать итог каждой эпохи |
-
-`X` имеет форму `(n, C, H, W)` или `(n, H, W)`. После `fit` доступны `network_`, `classes_`, `loss_curve_`,
-`train_accuracy_curve_` (точность по ходу эпохи), `validation_scores_` (точность на `eval_set` после каждой эпохи)
-и `n_iter_`. Если карта признаков становится меньше окна свёртки или пулинга, `fit` выдаёт `ValueError` с номером
-блока.
-
-## Цикл обучения на `nn`
-
-```python
-import numpy as np
-from mllib import metrics, nn, optim
-
-rng = np.random.default_rng(0)
-x = rng.uniform(0, 1, (50, 1))
-y = np.cos(2 * np.pi * x)
-
-model = nn.Sequential(nn.Linear(1, 3, rng), nn.Tanh(), nn.Linear(3, 1, rng))
-loss_fn = nn.MSELoss()
-optimizer = optim.SGD(model.parameters(), lr=0.1)
-
-for epoch in range(5000):
-    optimizer.zero_grad()
-    loss = loss_fn(model(x), y)
-    model.backward(loss_fn.backward())
-    optimizer.step()
-
-print(metrics.RMSE()(y, model(x)))
+model = nn.Sequential(
+    nn.Conv2d(1, 4, 3, padding=1, rng=rng), nn.Tanh(),
+    nn.Conv2d(4, 8, 1, rng=rng), nn.ReLU(), nn.MaxPool2d(2),
+    nn.Flatten(), nn.Linear(8 * 4 * 4, 2, rng),
+)
+batches = DataLoader(x, y, batch_size=8, shuffle=True, rng=rng)
+optimizer = optim.Adam(model.parameters(), lr=0.01)
+loss_fn = nn.CrossEntropyLoss()
+for _ in range(5):
+    loss = nn.train_epoch(model, batches, optimizer, loss_fn)
+print(loss)
 ```
 
 ## Модели PyTorch
@@ -165,6 +128,7 @@ python -m pytest -q labs/mllib/tests
 
 Без дополнения `[torch]` тесты PyTorch пропускаются. Для GPU выбирайте сборки `torch` и `torchvision`, совместимые с CUDA на машине, либо используйте предустановленные сборки в Kaggle.
 
-* `ConvClassifier` принимает `(N, C, H, W)` и возвращает логиты `(N, num_classes)`. `stage_blocks` и `widths` задают число блоков и каналов по группам. `stem` и `pool` задаются тройками `(kernel, stride, padding)`; `head` — ширины скрытых слоёв после глобального среднего. `depth` считает свёртки и линейные слои на основном пути, без проекций прямых соединений.
-* `Autoencoder` и `VariationalAutoencoder` принимают изображения в `[0, 1]`. `encode` возвращает код AE или `(mu, log_var)` VAE, `decode` — изображение. Для очистки от шума передайте в `loss(x, target)` искажённый `x` и чистый `target`. VAE выбирает случайный латент при обучении; `eval()` использует его среднее при вызове модели. Для генерации выберите точки из априорного распределения и передайте их в `decode`.
-* `add_noise` применяет `uniform`, `gaussian`, `spot` или `clean` к батчу `(N, C, H, W)`. `tensor_batches` и `train_epoch` работают на устройстве модели; цикл принимает функцию `loss_fn(model, *batch)` и опциональные `scaler` и `amp_dtype`.
+* `ResidualBlock(branch, shortcut=None, activation=None)` складывает результаты переданных ветвей, затем применяет активацию. По умолчанию прямой путь и активация тождественные. Для разных размеров входа и выхода можно передать проекцию как `shortcut`.
+* `Autoencoder(encoder, decoder)` передаёт выход кодера декодеру. У `VariationalAutoencoder(encoder, decoder)` кодер возвращает `(mu, log_var)`; при обучении используется случайная точка, в `eval()` — `mu`. Обе модели возвращают выход декодера без дополнительной активации; форма данных, функция потерь и правила генерации задаются вне моделей.
+* `add_noise` принимает батч `(N, C, H, W)` с яркостью в `[0, 1]`. Для `uniform` и `gaussian` передайте `sigma`, для `spot` — `spot_size`.
+* `tensor_batches` формирует батчи на устройстве данных. `train_epoch` принимает модель, батчи, оптимизатор и `loss_fn(model, *batch)`, а также опциональные `scaler` и `amp_dtype` для AMP.

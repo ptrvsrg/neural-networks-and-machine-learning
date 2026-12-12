@@ -9,9 +9,6 @@ from torch import nn
 
 from mllib.torch import (
     Autoencoder,
-    BottleneckBlock,
-    ConvClassifier,
-    PlainConvBlock,
     ResidualBlock,
     VariationalAutoencoder,
     add_noise,
@@ -29,72 +26,65 @@ def small_thread_pool():
     torch.set_num_threads(before)
 
 
-@pytest.mark.parametrize("kind", [ResidualBlock, BottleneckBlock])
-def test_shortcut_and_projection(kind):
-    block = kind(8, 8, batch_norm=False)
-    x = torch.randn(3, 8, 6, 5, requires_grad=True)
-    with torch.no_grad():
-        for p in block.branch.parameters():
-            p.zero_()
-    torch.testing.assert_close(block(x), x.relu())
-    block(x).sum().backward()
-    torch.testing.assert_close(x.grad, (x > 0).float())
-    assert kind(8, 16)(x).shape == (3, 16, 6, 5)
+def test_residual_composes_given_modules():
+    branch = nn.Conv2d(3, 5, 3, padding=1)
+    shortcut = nn.Conv2d(3, 5, 1)
+    activation = nn.Tanh()
+    model = ResidualBlock(branch, shortcut=shortcut, activation=activation)
+    x = torch.randn(4, 3, 6, 7, requires_grad=True)
+    torch.testing.assert_close(model(x), activation(branch(x) + shortcut(x)))
+    model(x).sum().backward()
+    assert x.grad is not None
+    assert all(p.grad is not None for p in model.parameters())
+    torch.testing.assert_close(ResidualBlock(nn.Identity())(x), 2 * x)
 
 
-def test_block_convolutions():
-    assert len([m for m in PlainConvBlock(1, 4, convolutions=1).modules() if isinstance(m, nn.Conv2d)]) == 1
-    convs = [m for m in BottleneckBlock(16, 16).branch.modules() if isinstance(m, nn.Conv2d)]
-    assert [(m.kernel_size[0], m.out_channels) for m in convs] == [(1, 4), (3, 4), (1, 16)]
-
-
-@pytest.mark.parametrize("kind,n_convs", [("plain", 2), ("residual", 2), ("bottleneck", 3)])
-def test_conv_classifier_train(kind, n_convs):
-    x = torch.randn(5, 3, 16, 16)
+def test_training_arbitrary_classifier_with_residual_block():
+    x = torch.randn(5, 3, 8, 8)
     y = torch.arange(5)
-    model = ConvClassifier(block=kind, stage_blocks=(1, 2), widths=(8, 16),
-                           stem=(5, 2, 2), pool=(3, 2, 1), head=(12,), dropout=0.2)
-    assert model.depth == 3 * n_convs + 3
-    assert model(x).shape == (5, 10)
+    model = nn.Sequential(
+        ResidualBlock(nn.Conv2d(3, 3, 3, padding=1)),
+        nn.AdaptiveAvgPool2d(1), nn.Flatten(), nn.Linear(3, 5),
+    )
     opt = torch.optim.Adam(model.parameters())
     loss = train_epoch(model, tensor_batches(x, y, batch_size=4), opt,
                        lambda net, v, t: nn.functional.cross_entropy(net(v), t))
     assert 0 < loss < 10
-    accuracy = classification_accuracy(model, x, y, batch_size=3)
-    assert 0 <= accuracy <= 1
-    model.eval()
-    torch.testing.assert_close(model(x), model(x))
-    assert any(isinstance(m, nn.BatchNorm2d) for m in model.modules())
-    assert not any(isinstance(m, nn.BatchNorm2d) for m in ConvClassifier(batch_norm=False).modules())
+    assert 0 <= classification_accuracy(model, x, y, batch_size=3) <= 1
 
 
-@pytest.mark.parametrize("kind", [Autoencoder, VariationalAutoencoder])
-def test_autoencoders(kind):
-    x = torch.rand(7, 1, 8, 9)
-    model = kind((1, 8, 9), latent_dim=3, hidden=(10, 5), decoder_hidden=(6,))
-    loss = model.loss(x, x)
-    assert torch.isfinite(loss) and loss.ndim == 0
-    loss.backward()
-    assert all(p.grad is not None and p.grad.isfinite().all() for p in model.parameters())
-    y = model.eval()(x)
-    torch.testing.assert_close(y, model(x))
-    assert y.shape == x.shape and torch.all((y >= 0) & (y <= 1))
-    assert model.decode(torch.randn(4, 3)).shape == (4, 1, 8, 9)
-    code = model.encode(x)
-    if isinstance(model, VariationalAutoencoder):
-        mu, log_var = code
-        assert mu.shape == log_var.shape == (7, 3)
-        torch.testing.assert_close(y, model.decode(mu))
-        assert not torch.equal(model.reparameterize(mu, log_var), model.reparameterize(mu, log_var))
-    else:
-        assert code.shape == (7, 3)
+def test_autoencoder_accepts_convolutional_modules_and_external_loss():
+    x = torch.rand(7, 2, 5, 6)
+    encoder, decoder = nn.Conv2d(2, 3, 3, padding=1), nn.Conv2d(3, 2, 1)
+    model = Autoencoder(encoder, decoder)
+    torch.testing.assert_close(model(x), decoder(encoder(x)))
+    opt = torch.optim.SGD(model.parameters(), lr=0.01)
+    loss = train_epoch(model, tensor_batches(x, x, batch_size=4), opt,
+                       lambda net, v, t: nn.functional.mse_loss(net(v), t))
+    assert 0 < loss < 10
+    assert all(p.grad is not None for p in model.parameters())
+
+
+def test_variational_autoencoder_accepts_custom_latent_shape():
+    class GaussianEncoder(nn.Module):
+        def forward(self, x):
+            return x + 1, torch.zeros_like(x)
+
+    x = torch.rand(5, 3, 4, 6)
+    model = VariationalAutoencoder(GaussianEncoder(), nn.Identity())
+    mu, log_var = model.encode(x)
+    torch.testing.assert_close(model.eval()(x), mu)
+    assert log_var.shape == x.shape
+    model.train()
+    assert model(x).shape == x.shape
+    assert not torch.equal(model(x), model(x))
 
 
 @pytest.mark.parametrize("kind", ["clean", "uniform", "gaussian", "spot"])
 def test_noise(kind):
     x = torch.zeros(5, 2, 12, 13)
-    a = add_noise(x, kind, spot_size=5, generator=torch.Generator().manual_seed(5))
-    b = add_noise(x, kind, spot_size=5, generator=torch.Generator().manual_seed(5))
+    a = add_noise(x, kind, sigma=0.3, spot_size=5, generator=torch.Generator().manual_seed(5))
+    b = add_noise(x, kind, sigma=0.3, spot_size=5, generator=torch.Generator().manual_seed(5))
     torch.testing.assert_close(a, b)
     assert not x.any()
     assert a.shape == x.shape and a.dtype == x.dtype and a.min() >= 0 and a.max() <= 1
@@ -111,3 +101,9 @@ def test_batches_shuffle_pairing():
     assert sorted(torch.cat([a for a, _ in batches]).tolist()) == x.tolist()
     with pytest.raises(ValueError):
         list(tensor_batches(x, x[1:], batch_size=2))
+
+
+@pytest.mark.parametrize("kind, parameter", [("gaussian", "sigma"), ("uniform", "sigma"), ("spot", "spot_size")])
+def test_noise_requires_experiment_parameters(kind, parameter):
+    with pytest.raises(ValueError, match=parameter):
+        add_noise(torch.zeros(2, 1, 12, 12), kind)
